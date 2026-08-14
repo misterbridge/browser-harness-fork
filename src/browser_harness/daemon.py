@@ -624,7 +624,14 @@ class Daemon:
             self.mark_tab_soon(self.session)
             return {"session_id": self.session}
         if meta == "pending_dialog": return {"dialog": self.dialog}
-        if meta == "shutdown":    self.stop.set(); return {"ok": True}
+        if meta == "shutdown":
+            # The observer lives in the page: nothing else would ever stop it.
+            # Awaited, unlike every other unmark — after stop.set() there is no
+            # loop left to run a fire-and-forget task on.
+            if not self.headless and self.session:
+                await _silent(asyncio.wait_for(self._unmark_tab(self.session), timeout=2))
+            self.stop.set()
+            return {"ok": True}
 
         method = req["method"]
         params = req.get("params") or {}

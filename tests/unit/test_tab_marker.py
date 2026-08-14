@@ -530,3 +530,23 @@ def test_removing_the_marker_disarms_the_pending_document_ready_hook():
     assert "removeEventListener('DOMContentLoaded',watch)" in remove_body, (
         f"remove() leaves the DOMContentLoaded hook armed: {remove_body}"
     )
+
+
+def test_shutting_down_gives_the_driven_tab_its_title_back():
+    """The observer lives in the page, not in the daemon. Left behind, it kept
+    re-prefixing the user's tab title long after the harness was gone —
+    until that tab happened to navigate."""
+    d = _daemon(headless=False)
+
+    async def go():
+        d.stop = asyncio.Event()
+        await d.handle({"meta": "set_session", "session_id": "s1", "target_id": "t1"})
+        await d.handle({"meta": "shutdown"})
+        await asyncio.gather(*[t for t in asyncio.all_tasks() if t is not asyncio.current_task()],
+                             return_exceptions=True)
+    asyncio.run(go())
+
+    assert tab_marker.UNMARK_JS in _writes_on(d, "s1"), (
+        f"the marker was left running in the tab: {_writes_on(d, 's1')}"
+    )
+    assert d.stop.is_set(), "shutdown must still stop the daemon"
