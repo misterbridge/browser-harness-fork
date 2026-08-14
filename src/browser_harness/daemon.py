@@ -368,6 +368,7 @@ class Daemon:
         # reader and could only pollute the titles the agent reads. Detection
         # decides, unless the caller says so through BH_TAB_MARKER.
         self.headless = False
+        self._marker_script = None  # (session_id, identifier) of the injected marker program
 
     async def detect_headless(self):
         """Chrome reports itself as HeadlessChrome when it runs without a window.
@@ -526,16 +527,22 @@ class Daemon:
         await self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.MARK_JS}, session_id=session_id)
         # The live document is marked above; this covers the ones the page
         # navigates to next, before they get a chance to set their own title.
-        await self.cdp.send_raw("Page.addScriptToEvaluateOnNewDocument", {"source": tab_marker.MARK_JS}, session_id=session_id)
+        r = await self.cdp.send_raw("Page.addScriptToEvaluateOnNewDocument", {"source": tab_marker.MARK_JS}, session_id=session_id)
+        if r.get("identifier"):
+            self._marker_script = (session_id, r["identifier"])
 
     def unmark_tab_soon(self, session_id):
-        """Give the tab we are leaving its own title back."""
+        """Give the tab we are leaving its own title back, and stop watching it."""
         if self.headless or not session_id:
             return
-        asyncio.create_task(_silent(asyncio.wait_for(
-            self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.UNMARK_JS}, session_id=session_id),
-            timeout=2,
-        )))
+        asyncio.create_task(_silent(asyncio.wait_for(self._unmark_tab(session_id), timeout=2)))
+
+    async def _unmark_tab(self, session_id):
+        if self._marker_script and self._marker_script[0] == session_id:
+            identifier = self._marker_script[1]
+            self._marker_script = None
+            await _silent(self.cdp.send_raw("Page.removeScriptToEvaluateOnNewDocument", {"identifier": identifier}, session_id=session_id))
+        await self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.UNMARK_JS}, session_id=session_id)
 
     async def handle(self, req):
         # Token guard for Windows TCP loopback: any local process can otherwise

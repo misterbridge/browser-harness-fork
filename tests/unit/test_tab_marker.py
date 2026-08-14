@@ -23,13 +23,15 @@ def _no_marker_override(monkeypatch):
 
 
 class _FakeCDP:
-    """Records send_raw calls."""
+    """Records send_raw calls; answers addScriptToEvaluateOnNewDocument."""
 
     def __init__(self):
         self.calls = []  # list of (method, params, session_id)
 
     async def send_raw(self, method, params=None, session_id=None):
         self.calls.append((method, params, session_id))
+        if method == "Page.addScriptToEvaluateOnNewDocument":
+            return {"identifier": "script-1"}
         return {}
 
 
@@ -440,3 +442,20 @@ def test_headed_marking_survives_a_page_that_writes_its_own_title():
         f"no marker program registered for documents the page loads next: {_marker_scripts(d)}"
     )
     assert "MutationObserver" in tab_marker.MARK_JS, "the marker program does not watch later title writes"
+
+
+def test_switching_away_takes_the_marker_program_off_the_old_tab():
+    """The program the daemon injects outlives a navigation by design, so a
+    tab the agent left would re-mark itself on its next one unless the
+    registration goes with the marker."""
+    d = _daemon(headless=False)
+    _handle(d, {"meta": "set_session", "session_id": "s1", "target_id": "t1"})
+
+    _handle(d, {"meta": "set_session", "session_id": "s2", "target_id": "t2"})
+
+    removed = [
+        (params or {}).get("identifier")
+        for (method, params, sid) in d.cdp.calls
+        if method == "Page.removeScriptToEvaluateOnNewDocument" and sid == "s1"
+    ]
+    assert removed == ["script-1"], f"marker program left installed on the old tab: {removed}"
