@@ -520,10 +520,13 @@ class Daemon:
         read it, and it would only leak into the titles the agent reads."""
         if self.headless or not session_id:
             return
-        asyncio.create_task(_silent(asyncio.wait_for(
-            self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.MARK_JS}, session_id=session_id),
-            timeout=2,
-        )))
+        asyncio.create_task(_silent(asyncio.wait_for(self._mark_tab(session_id), timeout=2)))
+
+    async def _mark_tab(self, session_id):
+        await self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.MARK_JS}, session_id=session_id)
+        # The live document is marked above; this covers the ones the page
+        # navigates to next, before they get a chance to set their own title.
+        await self.cdp.send_raw("Page.addScriptToEvaluateOnNewDocument", {"source": tab_marker.MARK_JS}, session_id=session_id)
 
     def unmark_tab_soon(self, session_id):
         """Give the tab we are leaving its own title back."""

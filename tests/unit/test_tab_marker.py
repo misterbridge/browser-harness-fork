@@ -416,3 +416,27 @@ def test_a_recorded_event_carries_the_page_title_without_the_marker(tmp_path, mo
 
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert [e["title"] for e in events] == ["Dashboard"], f"recorded titles: {events}"
+
+
+# --- keeping the marker visible when someone is watching ---
+
+def _marker_scripts(d):
+    return [
+        (params or {}).get("source", "")
+        for (method, params, _sid) in d.cdp.calls
+        if method == "Page.addScriptToEvaluateOnNewDocument"
+    ]
+
+
+def test_headed_marking_survives_a_page_that_writes_its_own_title():
+    """An SPA sets its title after load, wiping the marker, and the tab ended
+    up unmarked with the user unable to tell it was the driven one. The marker
+    has to re-apply itself — on the live document and on every new one."""
+    d = _daemon(headless=False)
+
+    _handle(d, {"meta": "set_session", "session_id": "s2", "target_id": "t2"})
+
+    assert _marker_scripts(d) == [tab_marker.MARK_JS], (
+        f"no marker program registered for documents the page loads next: {_marker_scripts(d)}"
+    )
+    assert "MutationObserver" in tab_marker.MARK_JS, "the marker program does not watch later title writes"
