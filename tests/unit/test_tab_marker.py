@@ -518,3 +518,15 @@ def test_a_tab_the_agent_left_keeps_no_marker_program():
     assert len(removed) == len(registered), (
         f"{len(registered)} marker programs registered on the old tab, {len(removed)} removed"
     )
+
+
+def test_removing_the_marker_disarms_the_pending_document_ready_hook():
+    """Registered on a new document, the program runs before document.head
+    exists, so the DOMContentLoaded branch is the normal path — not the rare
+    one. A tab unmarked in that window would run watch() anyway, re-observe
+    and re-mark, with the guard object already gone to undo it."""
+    remove_body = tab_marker.MARK_JS.split("remove:function(){", 1)[1]
+
+    assert "removeEventListener('DOMContentLoaded',watch)" in remove_body, (
+        f"remove() leaves the DOMContentLoaded hook armed: {remove_body}"
+    )

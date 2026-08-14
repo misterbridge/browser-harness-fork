@@ -27,7 +27,8 @@ MARK_JS = (
     "var watch=function(){var h=document.head||document.documentElement;"
     "if(h)obs.observe(h,{subtree:true,childList:true,characterData:true});apply()};"
     "window.__bhTabMarker={apply:watch,remove:function(){"
-    "obs.disconnect();delete window.__bhTabMarker;"
+    "obs.disconnect();document.removeEventListener('DOMContentLoaded',watch);"
+    "delete window.__bhTabMarker;"
     "if(document.title.startsWith(M))document.title=document.title.slice(M.length)}};"
     "document.head?watch():document.addEventListener('DOMContentLoaded',watch)})()"
 )
