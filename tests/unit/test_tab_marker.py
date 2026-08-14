@@ -459,3 +459,12 @@ def test_switching_away_takes_the_marker_program_off_the_old_tab():
         if method == "Page.removeScriptToEvaluateOnNewDocument" and sid == "s1"
     ]
     assert removed == ["script-1"], f"marker program left installed on the old tab: {removed}"
+
+
+def test_the_marker_program_leaves_subframes_alone():
+    """Page.addScriptToEvaluateOnNewDocument runs in every frame. Only the top
+    frame's title reaches the tab strip; marking an iframe's document.title
+    would just be writing into the page's own state."""
+    assert "if(window.top!==window)return;" in tab_marker.MARK_JS, (
+        f"marker program has no top-frame guard: {tab_marker.MARK_JS}"
+    )

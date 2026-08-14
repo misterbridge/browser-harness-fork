@@ -20,6 +20,7 @@ def strip_title(title):
 # depending on which of the page and the harness wrote last.
 MARK_JS = (
     "(function(){var M='" + MARKER + "';"
+    "if(window.top!==window)return;"
     "if(window.__bhTabMarker)return window.__bhTabMarker.apply();"
     "var apply=function(){if(document.title&&!document.title.startsWith(M))document.title=M+document.title};"
     "var obs=new MutationObserver(apply);"
