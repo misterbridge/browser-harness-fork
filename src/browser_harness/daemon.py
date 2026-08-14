@@ -525,11 +525,17 @@ class Daemon:
 
     async def _mark_tab(self, session_id):
         await self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.MARK_JS}, session_id=session_id)
+        if self._marker_script and self._marker_script[0] == session_id:
+            return
+        # Claim the slot before the round trip: domContentEventFired and
+        # loadEventFired both land here on a first navigation, and a check that
+        # only completes after the await lets them both register — leaving an
+        # orphan the daemon has no identifier for and can never remove.
+        self._marker_script = (session_id, None)
         # The live document is marked above; this covers the ones the page
         # navigates to next, before they get a chance to set their own title.
         r = await self.cdp.send_raw("Page.addScriptToEvaluateOnNewDocument", {"source": tab_marker.MARK_JS}, session_id=session_id)
-        if r.get("identifier"):
-            self._marker_script = (session_id, r["identifier"])
+        self._marker_script = (session_id, r.get("identifier")) if r.get("identifier") else None
 
     def unmark_tab_soon(self, session_id):
         """Give the tab we are leaving its own title back, and stop watching it."""
@@ -541,7 +547,8 @@ class Daemon:
         if self._marker_script and self._marker_script[0] == session_id:
             identifier = self._marker_script[1]
             self._marker_script = None
-            await _silent(self.cdp.send_raw("Page.removeScriptToEvaluateOnNewDocument", {"identifier": identifier}, session_id=session_id))
+            if identifier:
+                await _silent(self.cdp.send_raw("Page.removeScriptToEvaluateOnNewDocument", {"identifier": identifier}, session_id=session_id))
         await self.cdp.send_raw("Runtime.evaluate", {"expression": tab_marker.UNMARK_JS}, session_id=session_id)
 
     async def handle(self, req):

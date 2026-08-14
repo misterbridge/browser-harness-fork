@@ -468,3 +468,53 @@ def test_the_marker_program_leaves_subframes_alone():
     assert "if(window.top!==window)return;" in tab_marker.MARK_JS, (
         f"marker program has no top-frame guard: {tab_marker.MARK_JS}"
     )
+
+
+class _SlowCDP(_FakeCDP):
+    """A round trip takes time, and each registration gets its own identifier."""
+
+    def __init__(self):
+        super().__init__()
+        self.registrations = 0
+
+    async def send_raw(self, method, params=None, session_id=None):
+        self.calls.append((method, params, session_id))
+        await asyncio.sleep(0.005)
+        if method == "Page.addScriptToEvaluateOnNewDocument":
+            self.registrations += 1
+            return {"identifier": f"script-{self.registrations}"}
+        return {}
+
+
+def _ids(d, method, session_id, key):
+    return [
+        (params or {}).get(key)
+        for (m, params, sid) in d.cdp.calls
+        if m == method and sid == session_id
+    ]
+
+
+def test_a_tab_the_agent_left_keeps_no_marker_program():
+    """domContentEventFired and loadEventFired both arrive on a first
+    navigation. Every program the daemon registered on a tab has to come off
+    when it leaves, or the tab re-marks itself on its next navigation with
+    nothing left able to undo it."""
+    d = _daemon(headless=False)
+    d.cdp = _SlowCDP()
+
+    async def go():
+        await d.handle({"meta": "set_session", "session_id": "s1", "target_id": "t1"})
+        d.on_cdp_event("Page.domContentEventFired", {})
+        d.on_cdp_event("Page.loadEventFired", {})
+        await asyncio.gather(*[t for t in asyncio.all_tasks() if t is not asyncio.current_task()],
+                             return_exceptions=True)
+        await d.handle({"meta": "set_session", "session_id": "s2", "target_id": "t2"})
+        await asyncio.gather(*[t for t in asyncio.all_tasks() if t is not asyncio.current_task()],
+                             return_exceptions=True)
+    asyncio.run(go())
+
+    registered = _ids(d, "Page.addScriptToEvaluateOnNewDocument", "s1", "source")
+    removed = _ids(d, "Page.removeScriptToEvaluateOnNewDocument", "s1", "identifier")
+    assert len(removed) == len(registered), (
+        f"{len(registered)} marker programs registered on the old tab, {len(removed)} removed"
+    )
